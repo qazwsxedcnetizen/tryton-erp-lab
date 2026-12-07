@@ -1,0 +1,14 @@
+PASS isolated database
+PASS purchase 1 amount=1320.00
+PASS purchase received
+PASS sale 1 amount=720.00
+PASS sale shipped
+PASS purchase can create own orders only
+PASS sale can create own orders only
+PASS lab.sqlite balance=15.0
+PASS restore.sqlite balance=15.0
+PASS restored moves match originals
+272 SUP IN 24.0
+273 IN STO 24.0
+274 OUT CUS 9.0
+275 STO OUT 9.0

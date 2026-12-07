@@ -1,0 +1,5 @@
+proteus==7.8.0
+trytond==7.8.21
+trytond-purchase==7.8.4
+trytond-sale==7.8.6
+trytond-stock==7.8.8
