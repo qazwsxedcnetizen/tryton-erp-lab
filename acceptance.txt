@@ -4,10 +4,21 @@ PASS purchase received
 PASS sale 1 amount=720.00
 PASS sale shipped
 PASS purchase can create own orders only
+PASS purchase saved own draft
+DENIED purchase sale You are not allowed to access "Sale". - Within groups: Purchase
 PASS sale can create own orders only
+PASS sale saved own draft
+DENIED sale purchase You are not allowed to access "Purchase". - Within groups: Sales
+PASS purchase has exactly one authorized draft
+PASS sale has exactly one authorized draft
 PASS lab.sqlite balance=15.0
 PASS restore.sqlite balance=15.0
 PASS restored moves match originals
+PASS injected two offsetting errors in restore copy
+PASS restore.sqlite balance=15.0
+PASS detected two changed moves (id, expected, actual): [(273, 24.0, 25.0), (275, 9.0, 10.0)]
+PASS restore.sqlite balance=15.0
+PASS recovered clean copy after fault injection
 272 SUP IN 24.0
 273 IN STO 24.0
 274 OUT CUS 9.0

@@ -21,6 +21,7 @@ from trytond.modules.company.tests.tools import create_company, get_company
 from trytond.modules.account.tests.tools import create_chart, create_fiscalyear, get_accounts
 from trytond.modules.account_invoice.tests.tools import set_fiscalyear_invoice_sequences
 from proteus import Model
+from trytond.model.modelstorage import AccessError
 
 
 def check(ok, label):
@@ -67,9 +68,11 @@ def order(kind, name, product, qty, price):
     return doc
 
 
-def permissions(cfg):
+def permissions(cfg, parties):
     admin = cfg.user
     User = Model.get('res.user')
+    company = get_company()
+    drafts = {}
     for role, other in [('purchase','sale'), ('sale','purchase')]:
         group_name = {'purchase': 'Purchase', 'sale': 'Sales'}[role]
         group, = Model.get('res.group').find([('name', '=', group_name)])
@@ -83,8 +86,23 @@ def permissions(cfg):
             access = Model.get('ir.model.access').get_access([role+'.'+role,other+'.'+other], {})
             check(access[role+'.'+role]['create'] and not access[other+'.'+other]['create'],
                   role+' can create own orders only')
+            for kind in (role, other):
+                proxy = Model.get(kind+'.'+kind)._proxy
+                values = {'party': parties[kind], 'company': company.id}
+                try:
+                    ids = proxy.create([values], cfg.context)
+                except AccessError as exc:
+                    if kind == role:
+                        raise
+                    print('DENIED', role, kind, str(exc).splitlines()[0])
+                else:
+                    check(kind == role and len(ids)==1, role+' saved own draft')
+                    drafts[kind] = ids[0]
         finally:
             set_user(admin)
+    for kind, draft in drafts.items():
+        records = Model.get(kind+'.'+kind).find([('state','=','draft')])
+        check([row.id for row in records] == [draft], kind+' has exactly one authorized draft')
 
 
 def snapshot(path):
@@ -118,13 +136,27 @@ def main():
         shipment.click(action)
     sale.reload()
     check(shipment.state == 'done' and sale.shipment_state == 'sent', 'sale shipped')
-    permissions(cfg)
+    permissions(cfg, {'purchase':purchase.party.id, 'sale':sale.party.id})
     original = run/'lab.sqlite'
     rows = snapshot(original)
     for src, dst in [(original,run/'backup.sqlite'), (run/'backup.sqlite',run/'restore.sqlite')]:
         with closing(sqlite3.connect(src)) as source, closing(sqlite3.connect(dst)) as target:
             source.backup(target)
-    check(snapshot(run/'restore.sqlite') == rows, 'restored moves match originals')
+    restored = run/'restore.sqlite'
+    check(snapshot(restored) == rows, 'restored moves match originals')
+    # Shift one unit on both legs in a disposable copy. The closing balance stays the same.
+    with closing(sqlite3.connect(restored)) as db:
+        with db:
+            changed = db.execute("""UPDATE stock_move SET quantity=quantity+1
+                WHERE state='done' AND (from_location IN (SELECT id FROM stock_location WHERE code='STO')
+                OR to_location IN (SELECT id FROM stock_location WHERE code='STO'))""")
+            check(changed.rowcount == 2, 'injected two offsetting errors in restore copy')
+    altered = snapshot(restored)
+    diffs = [(a[0],a[3],b[3]) for a,b in zip(rows,altered) if a!=b]
+    check(len(diffs)==2, f'detected two changed moves (id, expected, actual): {diffs}')
+    with closing(sqlite3.connect(run/'backup.sqlite')) as backup, closing(sqlite3.connect(restored)) as db:
+        backup.backup(db)
+    check(snapshot(restored) == rows, 'recovered clean copy after fault injection')
     for row in rows:
         print(*row)
 
