@@ -8,9 +8,11 @@
 
 ~~~bash
 export LAB_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
-docker compose up --build --exit-code-from audit
+docker compose build --no-cache && docker compose up --no-build --exit-code-from audit
+status=$?
 docker compose down
 unset LAB_PASSWORD
+test "$status" -eq 0
 ~~~
 
 1. 启用采购、销售和会计模块，采购 24 箱、发货 9 箱。验证采购员与销售员能够写本岗位草稿，跨岗位写入均被拒绝。
@@ -23,7 +25,7 @@ unset LAB_PASSWORD
 | 故障副本 | 25 | 10 | 15 | 2 |
 | 再次恢复 | 24 | 9 | 15 | 0 |
 
-只核对余额会漏掉这次故障。此次差异为移动 274 和 276，其他环境的编号可能不同。核对范围限于已完成的库存移动，未遍历全部业务表。演练使用 WSL Ubuntu、Docker Compose、PostgreSQL 15.20 和 15.18 客户端，使用离线安装包完成容器构建。在线构建未完整验证。
+只核对余额会漏掉这次故障。此次差异为移动 274 和 276，其他环境的编号可能不同。核对范围限于已完成的库存移动，未遍历全部业务表。首次使用 15.18 客户端离线验证后，在 WSL Ubuntu 上完成在线无缓存构建。容器内从 Debian Bookworm 和 PyPI 下载依赖，客户端与服务端均为 PostgreSQL 15.20。采购、销售、跨岗写入拒绝、两次恢复及源库未变检查均通过。最终日志含 PASS second restore clean，audit 退出码为 0。
 
 排障记录：首次使用 PostgreSQL 17 的 pg_restore 恢复到 15，服务端拒绝 transaction_timeout。Dockerfile 固定 Debian Bookworm 与 postgresql-client-15，使恢复工具和数据库主版本一致。保留命令的标准错误以便定位失败步骤。
 
