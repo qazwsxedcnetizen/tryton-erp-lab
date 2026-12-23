@@ -1,21 +1,32 @@
 """Tryton 7.8 isolated acceptance scenario. Only synthetic records."""
 import os
+import secrets
+import sys
+import re
 import sqlite3
 import tempfile
 from decimal import Decimal
 from pathlib import Path
 from contextlib import closing
 
-# Force an empty, isolated SQLite directory before loading any Tryton modules.
+# Never use a caller's database name or production URL. Tryton tests drop/recreate DB_NAME.
+postgres = __name__ == '__main__' and sys.argv[1:] == ['--postgres']
+name, uri = 'lab', 'sqlite://'
+if postgres:
+    password = os.environ.get('LAB_PASSWORD', '')
+    if not re.fullmatch(r'[0-9a-f]{32,128}', password):
+        raise ValueError('LAB_PASSWORD must be 32-128 lowercase hex characters')
+    name = 'lab_' + secrets.token_hex(8)
+    uri = f'postgresql://labuser:{password}@db:5432/'
 run = Path(tempfile.mkdtemp(prefix='materials-erp-'))
 for key in list(os.environ):
     if key.startswith('TRYTOND_') or key in {'DB_CACHE', 'DB_NAME'}:
         del os.environ[key]
-os.environ.update(DB_NAME='lab', TRYTOND_DATABASE__URI='sqlite://',
+os.environ.update(DB_NAME=name, TRYTOND_DATABASE__URI=uri,
                   TRYTOND_DATABASE__PATH=str(run))
 from trytond import config
 config.set('database', 'path', str(run))
-config.set('database', 'uri', 'sqlite://')
+config.set('database', 'uri', uri)
 from trytond.tests.tools import activate_modules, set_user
 from trytond.modules.company.tests.tools import create_company, get_company
 from trytond.modules.account.tests.tools import create_chart, create_fiscalyear, get_accounts
@@ -137,6 +148,10 @@ def main():
     sale.reload()
     check(shipment.state == 'done' and sale.shipment_state == 'sent', 'sale shipped')
     permissions(cfg, {'purchase':purchase.party.id, 'sale':sale.party.id})
+    if postgres:
+        from pg_audit import audit
+        audit(name, run, check)
+        return
     original = run/'lab.sqlite'
     rows = snapshot(original)
     for src, dst in [(original,run/'backup.sqlite'), (run/'backup.sqlite',run/'restore.sqlite')]:

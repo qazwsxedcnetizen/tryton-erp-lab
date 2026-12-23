@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: labuser
+      POSTGRES_PASSWORD: ${LAB_PASSWORD:?Set LAB_PASSWORD to a random hex string}
+      POSTGRES_DB: postgres
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U labuser -d postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  audit:
+    build: .
+    environment:
+      LAB_PASSWORD: ${LAB_PASSWORD:?Set LAB_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy

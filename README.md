@@ -2,7 +2,34 @@
 
 在 Ubuntu 下用 Tryton 7.8 和 Proteus 搭建隔离沙箱。模拟一家建材门店采购 T600 防滑砖并向装修公司发货，检查单据、权限、库存和备份恢复。全部为模拟资料，使用 Tryton 的集成测试工具初始化公司和科目表。
 
-## 从空库运行
+## PostgreSQL 15 恢复演练
+
+使用 Linux 容器的 Docker Compose v2，在仓库根目录运行。下面命令为 Bash 或 WSL。首次构建需联网。脚本固定使用 Compose 网络内的 db 服务、随机数据库名和一次性密码，数据库文件放在 tmpfs，端口不对宿主机开放。不要指向生产库。停止容器后本轮数据库和备份会消失。
+
+~~~bash
+export LAB_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(24))')"
+docker compose build --no-cache && docker compose up --no-build --exit-code-from audit
+status=$?
+docker compose down
+unset LAB_PASSWORD
+test "$status" -eq 0
+~~~
+
+1. 启用采购、销售和会计模块，采购 24 箱、发货 9 箱。验证采购员与销售员能够写本岗位草稿，跨岗位写入均被拒绝。
+2. 使用 pg_dump -Fc 备份完整演练库，用 createdb 和 pg_restore 在独立数据库恢复。psql 执行 [moves.sql](moves.sql)，按移动 ID 比较来源、去向和数量。
+3. 只在第一次恢复的副本内将 STO 入库和出库各增加一箱，再从原备份恢复到第三个库。程序要求定位两笔差异、原始库不变且最终副本与原始流水一致。任何一步失败，audit 容器以非零状态退出。
+
+| 2026-12-23 本机演练 | 入 STO | 出 STO | 库存余额 | 和原库有差异的流水 |
+| --- | ---: | ---: | ---: | ---: |
+| 原库、首次恢复 | 24 | 9 | 15 | 0 |
+| 故障副本 | 25 | 10 | 15 | 2 |
+| 再次恢复 | 24 | 9 | 15 | 0 |
+
+只核对余额会漏掉这次故障。此次差异为移动 274 和 276，其他环境的编号可能不同。核对范围限于已完成的库存移动，未遍历全部业务表。首次使用 15.18 客户端离线验证后，在 WSL Ubuntu 上完成在线无缓存构建。容器内从 Debian Bookworm 和 PyPI 下载依赖，客户端与服务端均为 PostgreSQL 15.20。采购、销售、跨岗写入拒绝、两次恢复及源库未变检查均通过。最终日志含 PASS second restore clean，audit 退出码为 0。
+
+排障记录：首次使用 PostgreSQL 17 的 pg_restore 恢复到 15，服务端拒绝 transaction_timeout。Dockerfile 固定 Debian Bookworm 与 postgresql-client-15，使恢复工具和数据库主版本一致。保留命令的标准错误以便定位失败步骤。
+
+## SQLite 从空库运行
 
 在 Ubuntu 或 WSL 的 Ubuntu 中进入仓库，使用带 venv 的 Python（实测 Python 3.14）。每次运行自动创建独立临时目录，终端第一行会给出路径。仅在练习环境运行。
 
